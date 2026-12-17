@@ -17,6 +17,16 @@ _scheduler: BackgroundScheduler | None = None
 _expiry_notified = False
 
 
+def stop_scheduler() -> None:
+    """Stop the midnight job. Opening the app starts it again."""
+    global _scheduler
+    if _scheduler is None:
+        return
+    _scheduler.shutdown(wait=False)
+    _scheduler = None
+    get_logger().info("Midnight booking stopped.")
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None:
@@ -26,6 +36,44 @@ def start_scheduler() -> None:
     reschedule()
     _schedule_keepalive()
     get_logger().info("Daily booking scheduler started.")
+
+
+def next_run(watch: dict | None = None) -> datetime:
+    """The next midnight-style run in Hong Kong time. This does not start the scheduler."""
+    watch = load_watch() if watch is None else watch
+    hour, minute = _clock_parts(str(watch.get("clock") or "00:00"))
+    from apscheduler.triggers.cron import CronTrigger
+
+    trigger = CronTrigger(hour=hour, minute=minute, timezone=HK)
+    upcoming = trigger.get_next_fire_time(None, datetime.now(HK))
+    if upcoming is None:
+        raise RuntimeError("The daily clock has no next run.")
+    return upcoming
+
+
+def run_check() -> int:
+    """Read the saved schedule and the live grid. Do not submit a booking."""
+    watch = load_watch()
+    logger = get_logger()
+    facility = str(watch.get("facility") or "")
+    offset = int(watch.get("date_offset_days") or 4)
+    day = today_hk() + timedelta(days=offset)
+    upcoming = next_run(watch)
+    logger.info(
+        "Daily booking is %s. Next run %s. %s, %s days ahead, hour %s.",
+        "on" if watch.get("enabled", True) else "OFF",
+        upcoming.strftime("%Y-%m-%d %H:%M %Z"),
+        facility,
+        offset,
+        watch.get("time_slot") or "earliest open hour",
+    )
+    if not watch.get("enabled", True):
+        logger.warning("Midnight will not book until Daily booking is turned on and saved.")
+    logger.info("Checking the club grid without booking.")
+    result = find_open_slots(facility, day)
+    logger.info("%s", result.get("message") or "The check finished without a message.")
+    logger.info("No booking was submitted.")
+    return 0 if result.get("success") else 1
 
 
 def reschedule() -> None:

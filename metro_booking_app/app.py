@@ -12,13 +12,16 @@ beside this page.
 from __future__ import annotations
 
 import os
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import streamlit as st
 
 from bot.common import get_logger, load_config, mask_account, today_hk
+from whatsapp_bot.jobs import next_run
 from whatsapp_bot.store import load_watch, save_watch
 
 st.set_page_config(
@@ -49,37 +52,23 @@ def main() -> None:
         st.stop()
 
     logger = get_logger(config["_paths"]["log_dir"])
+    _ensure_midnight_job()
     _render_sidebar(config)
 
-    st.title("Metro City Facility Booking Bot")
+    st.title("Midnight booking")
     st.caption(
-        "Books one facility on the Metro City resident portal with your saved login. "
-        "This page is the only window that opens. The club site stays hidden, "
-        "and the result is shown here."
+        "At 00:00, when the club releases the new date, this job books one hour. "
+        "Opening this app starts the job. The club site stays hidden."
     )
 
-    facility, booking_day, time_slot, notes, confirm = _render_form(config)
     _render_daily(config)
+    if st.button("Stop the bot"):
+        st.warning("The bot is stopping. Midnight will not book until you open the app again.")
+        _stop_bot()
+    _render_log(config["_paths"]["log_dir"] / "metro_booking.log")
+    _render_once(config, logger)
 
-    start_column, test_column = st.columns(2)
-    start = start_column.button("Start Booking", type="primary", use_container_width=True)
-    test = test_column.button("Test Current Session", use_container_width=True)
-
-    if start:
-        logger.info("UI start: %s %s %s confirm=%s", facility, booking_day, time_slot, confirm)
-        with st.spinner(
-            "Running the booking in the background. The club site stays hidden. "
-            "The result will show on this page."
-        ):
-            st.session_state["last_result"] = _run_in_worker(
-                _booking_job,
-                facility,
-                booking_day,
-                time_slot,
-                notes,
-                confirm,
-                config,
-            )
+    test = st.button("Test Current Session", use_container_width=True)
 
     if test:
         logger.info("UI session test")
@@ -90,31 +79,95 @@ def main() -> None:
     _render_result(st.session_state.get("last_result"))
 
 
-def _render_form(config: dict):
-    today = today_hk()
-    left, right = st.columns(2)
-    with left:
-        facility = st.selectbox("Facility", config["facilities"])
-        time_slot = st.selectbox("Time slot", config["time_slots"])
-    with right:
-        booking_day = st.date_input("Date", value=today, min_value=today, format="YYYY/MM/DD")
-        notes = st.text_area("Notes (optional)", placeholder="Optional remark for the booking form")
+def _stop_bot() -> None:
+    """Shut down this app process, which is also the midnight job."""
+    from whatsapp_bot.jobs import stop_scheduler
 
-    if "confirm_submit" not in st.session_state:
-        st.session_state["confirm_submit"] = bool(config["booking"].get("auto_confirm", False))
-    confirm = st.checkbox(
-        "Submit the booking on the portal",
-        key="confirm_submit",
-        help=(
-            "Leave this off until booking.menu_url and the selectors in config.yaml "
-            "match the live pages. A dry run still opens the portal and saves a screenshot."
-        ),
-    )
-    return facility, booking_day, time_slot, notes.strip(), bool(confirm)
+    get_logger().info("Bot stopped from the app. Open Metro Booking again to run at midnight.")
+    stop_scheduler()
+    for handler in get_logger().handlers:
+        handler.flush()
+
+    def _exit() -> None:
+        time.sleep(0.6)
+        os._exit(0)
+
+    threading.Thread(target=_exit, daemon=True).start()
+
+
+def _ensure_midnight_job() -> None:
+    """Start the 00:00 job inside this app. A second call does not start another."""
+    from whatsapp_bot.jobs import start_scheduler
+
+    start_scheduler()
+
+
+def _render_log(log_path: Path) -> None:
+    """Show the latest lines from the booking log, with a way to start clean."""
+    st.subheader("Activity")
+    if st.button("Reset log and start a new session"):
+        _start_new_log(log_path)
+        st.session_state["last_result"] = None
+        st.session_state["session_test"] = None
+    _render_log_lines(log_path)
+
+
+@st.fragment(run_every=timedelta(seconds=2))
+def _render_log_lines(log_path: Path) -> None:
+    if not log_path.is_file():
+        st.info("Nothing has run yet.")
+        return
+    lines = log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    st.code("\n".join(lines[-40:]) or "Nothing has run yet.", language="text")
+
+
+def _start_new_log(log_path: Path) -> None:
+    """Clear the activity log and write a single new-session line."""
+    logger = get_logger()
+    target = log_path.resolve()
+    for handler in logger.handlers:
+        base = getattr(handler, "baseFilename", None)
+        stream = getattr(handler, "stream", None)
+        if base is None or stream is None or Path(base).resolve() != target:
+            continue
+        handler.acquire()
+        try:
+            stream.seek(0)
+            stream.truncate()
+            stream.flush()
+        finally:
+            handler.release()
+    from whatsapp_bot.jobs import next_run
+
+    upcoming = next_run().strftime("%Y-%m-%d %H:%M")
+    logger.info("New session started. Next run %s.", upcoming)
+
+
+def _render_once(config: dict, logger) -> None:
+    """A single booking. It does not change the midnight job."""
+    with st.expander("Book once (optional)"):
+        today = today_hk()
+        facility = st.selectbox("Facility", config["facilities"], key="once_facility")
+        time_slot = st.selectbox("Time slot", config["time_slots"], key="once_slot")
+        booking_day = st.date_input(
+            "Date", value=today, min_value=today, format="YYYY/MM/DD", key="once_date"
+        )
+        if st.button("Book this date", use_container_width=True):
+            logger.info("One-off booking %s %s %s", facility, booking_day, time_slot)
+            with st.spinner("Booking in the background. The club site stays hidden."):
+                st.session_state["last_result"] = _run_in_worker(
+                    _booking_job,
+                    facility,
+                    booking_day,
+                    time_slot,
+                    "",
+                    True,
+                    config,
+                )
 
 
 def _render_daily(config: dict) -> None:
-    """Optional morning-job settings. A one-off booking above does not change these."""
+    """Midnight job. This is the booking that runs when the new date is released."""
     facilities = config["facilities"]
     hours = ["Earliest open hour", *config["time_slots"]]
     watch = load_watch()
@@ -128,28 +181,29 @@ def _render_daily(config: dict) -> None:
         st.session_state["daily_other"] = bool(watch.get("book_other_hour", True))
         st.session_state["daily_clock"] = str(watch.get("clock") or "00:00")
 
-    with st.expander("Daily booking (optional)"):
-        st.caption(
-            "New court hours open at midnight. The morning job is already set for 00:00 Hong Kong time. "
-            "It stays on the page and submits as soon as the hour is free. "
-            "The form above books once and does not change this."
-        )
-        enabled = st.checkbox("Book this facility every morning", key="daily_enabled")
-        facility = st.selectbox("Facility for the morning job", facilities, key="daily_facility")
-        time_slot = st.selectbox("Hour to try first", hours, key="daily_slot")
-        offset = st.number_input("Days ahead", min_value=0, max_value=30, step=1, key="daily_offset")
-        other = st.checkbox(
-            "If that hour is taken, book the earliest open hour",
-            key="daily_other",
-            disabled=time_slot == "Earliest open hour",
-        )
-        clock = st.text_input("Run at (Hong Kong time, HH:MM)", key="daily_clock")
-        if st.button("Save daily booking"):
-            message = _save_daily(enabled, facility, time_slot, int(offset), other, clock)
-            if message.startswith("Saved"):
-                st.success(message)
-            else:
-                st.error(message)
+    st.caption("New hours are released at 00:00. The job stays on the page and books as soon as the hour is free.")
+    enabled = st.checkbox("Book this facility at midnight", key="daily_enabled")
+    facility = st.selectbox("Facility for the morning job", facilities, key="daily_facility")
+    time_slot = st.selectbox("Hour to try first", hours, key="daily_slot")
+    offset = st.number_input("Days ahead", min_value=0, max_value=30, step=1, key="daily_offset")
+    look_day = next_run({"clock": st.session_state.get("daily_clock") or "00:00"}).date() + timedelta(
+        days=int(offset)
+    )
+    st.caption(
+        f"The next run looks for {look_day.strftime('%A, %d %B %Y')} ({look_day.strftime('%Y/%m/%d')})."
+    )
+    other = st.checkbox(
+        "If that hour is taken, book the earliest open hour",
+        key="daily_other",
+        disabled=time_slot == "Earliest open hour",
+    )
+    clock = st.text_input("Run at (Hong Kong time, HH:MM)", key="daily_clock")
+    if st.button("Save midnight booking", type="primary"):
+        message = _save_daily(enabled, facility, time_slot, int(offset), other, clock)
+        if message.startswith("Saved"):
+            st.success(message)
+        else:
+            st.error(message)
 
 
 def _save_daily(enabled: bool, facility: str, time_slot: str, offset: int, other: bool, clock: str) -> str:
@@ -172,11 +226,11 @@ def _save_daily(enabled: bool, facility: str, time_slot: str, offset: int, other
         }
     )
     save_watch(saved)
-    get_logger().info("Daily booking saved for %s at %s.", facility, saved["clock"])
-    return (
-        f"Saved. The morning job will book {facility}. "
-        "Restart python -m bot if you changed the time of day."
-    )
+    from whatsapp_bot.jobs import reschedule
+
+    reschedule()
+    get_logger().info("Midnight booking saved for %s at %s.", facility, saved["clock"])
+    return f"Saved. At {saved['clock']} the app will book {facility}."
 
 
 def _render_sidebar(config: dict) -> None:
@@ -210,7 +264,7 @@ def _render_sidebar(config: dict) -> None:
         st.write(f"Portal: {config['login_url']}")
         st.write(f"Date format: {config['settings']['date_format']}")
         st.write(f"Log: {paths['log_dir'] / 'metro_booking.log'}")
-        st.caption("The daily facility is set under Daily booking. The lists themselves live in config.yaml.")
+        st.caption("The midnight facility is set on this page. The facility list lives in config.yaml.")
 
 
 def _render_session_test(result: dict | None) -> None:
@@ -248,7 +302,10 @@ def _booking_job(facility, booking_day, time_slot, notes, confirm, config) -> di
     result = run_booking(
         facility, booking_day, time_slot, notes, confirm=confirm, unattended=True
     )
-    formatted = booking_day.strftime(str(config["settings"]["date_format"]))
+    if hasattr(booking_day, "strftime"):
+        formatted = booking_day.strftime(str(config["settings"]["date_format"]))
+    else:
+        formatted = str(booking_day)
     try:
         notice = notify_booking(
             success=bool(result.get("success")),

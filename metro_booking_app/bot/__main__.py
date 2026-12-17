@@ -5,15 +5,18 @@
 
 from __future__ import annotations
 
+import sys
 import time
 
 from bot.common import get_logger, load_config, load_environment
-from whatsapp_bot.jobs import start_scheduler
+from whatsapp_bot.jobs import run_check, start_scheduler
 
 
 def main() -> None:
     load_environment()
     load_config()
+    if "--check" in sys.argv:
+        raise SystemExit(run_check())
     start_scheduler()
     get_logger().info(
         "Daily booking is running. Results print in this window. No browser is opened. Ctrl+C stops it."
