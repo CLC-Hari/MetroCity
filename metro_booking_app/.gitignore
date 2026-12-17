@@ -1,0 +1,17 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Live login. Treat these like a password.
+storage_state.json
+session_meta.json
+
+screenshots/
+logs/
+watch.json
+whatsapp_state.json
+last_scan.json
+.streamlit/secrets.toml

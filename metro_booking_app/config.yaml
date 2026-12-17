@@ -1,0 +1,198 @@
+# Metro City facility booking bot.
+# Credentials belong in .env, never in this file.
+# Restart is unnecessary: Streamlit re-reads this file on each click.
+
+# Names on 會所預訂. Gym, BBQ, study room, and function room are not on that page.
+facilities:
+  - Badminton Court
+  - Badminton Court 2
+  - Table Tennis Court
+  - pool table
+  - karaoke 1
+  - karaoke 2
+  - squash court
+  - piano room 1
+  - piano room 2
+  - tennis court 1
+  - tennis court 2
+  - basketball court
+  - dance room
+  - majang table 1
+  - majang table 2
+
+# One-hour cells from Booking-Details.aspx. A two-hour value such as
+# "09:00-11:00" still selects the two consecutive hours, which is the portal maximum.
+time_slots:
+  - "07:00-08:00"
+  - "08:00-09:00"
+  - "09:00-10:00"
+  - "10:00-11:00"
+  - "11:00-12:00"
+  - "12:00-13:00"
+  - "13:00-14:00"
+  - "14:00-15:00"
+  - "15:00-16:00"
+  - "16:00-17:00"
+  - "17:00-18:00"
+  - "18:00-19:00"
+  - "19:00-20:00"
+  - "20:00-21:00"
+  - "21:00-22:00"
+
+login_url: "https://mc.hk-cic.com/MetroCity/zh-hk/Login.aspx"
+
+settings:
+  # How long the visible browser waits for you to solve the CAPTCHA and click 登入.
+  login_timeout_seconds: 180
+  navigation_timeout_ms: 45000
+  # Pause between booking actions, in addition to Playwright slow_mo.
+  action_delay_ms: 500
+  slow_mo_ms: 80
+  # When true, a still-valid session books without showing the browser.
+  # Login and CAPTCHA always use a visible window.
+  headless_if_session_valid: false
+  # Optional: "chrome" or "msedge" to use an installed browser instead of
+  # the Playwright Chromium build (`playwright install chromium`).
+  browser_channel: ""
+  storage_state: storage_state.json
+  session_meta: session_meta.json
+  screenshot_dir: screenshots
+  log_dir: logs
+  # Written into the portal date field. Change this if the site expects dd/MM/yyyy.
+  date_format: "%Y/%m/%d"
+
+booking:
+  # 會所預訂. The bot opens this, then the facility page below.
+  menu_url: "https://mc.hk-cic.com/MetroCity/zh-hk/Facility.aspx"
+
+  menu_link_texts:
+    - "會所預訂"
+
+  # Taken from the links on Facility.aspx.
+  facility_urls:
+    Badminton Court: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=2"
+    Badminton Court 2: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=3"
+    Table Tennis Court: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=4"
+    pool table: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=5"
+    karaoke 1: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=6"
+    karaoke 2: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=7"
+    squash court: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=10"
+    piano room 1: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=14"
+    piano room 2: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=19"
+    tennis court 1: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=15"
+    tennis court 2: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=16"
+    basketball court: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=17"
+    dance room: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=20"
+    majang table 1: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=27"
+    majang table 2: "https://mc.hk-cic.com/MetroCity/zh-hk/Booking-Details.aspx?Id=28"
+
+  # On-screen names. The selectbox value must match the key, not the Chinese label.
+  facility_labels:
+    Badminton Court: "羽毛球場(1號場地)"
+    Badminton Court 1: "羽毛球場(1號場地)"
+    Badminton Court 2: "羽毛球場(2號場地)"
+    Table Tennis Court: "乒乓球室"
+    pool table: "桌球室"
+    karaoke 1: "卡拉OK室 (1號細房間)"
+    karaoke 2: "卡拉OK室 (2號大房間)"
+    squash court: "壁球室"
+    piano room 1: "練琴室(1)"
+    piano room 2: "練琴室(2)"
+    tennis court 1: "網球場 (1號場地)"
+    tennis court 2: "網球場 (2號場地)"
+    basketball court: "籃球場(50分鐘)"
+    dance room: "舞蹈室"
+    majang table 1: "麻雀檯 (1)"
+    majang table 2: "麻雀檯 (2)"
+
+
+
+  # Booking-Details date box. Format on the page is yyyy/mm/dd, then 查詢 reloads the week.
+  date_input_selectors:
+    - "#ContentPlaceHolder1_txtSearchDate"
+    - "input[id*='txtDate']"
+    - "input[id*='txtBookDate']"
+    - "input[id*='Date']"
+    - "input[name*='Date']"
+    - "input[type='date']"
+
+  notes_selectors:
+    - "textarea[id*='Remark']"
+    - "textarea[id*='Note']"
+    - "textarea[id*='Memo']"
+    - "input[id*='Remark']"
+    - "textarea"
+
+  # Exact button value is tried before a partial match.
+  confirm_button_texts:
+    - "確認預訂"
+    - "確認預約"
+    - "確認"
+    - "提交"
+    - "確定"
+
+  # Phrases that mean the slot cannot be taken. Keep these specific.
+  full_markers:
+    - "名額已滿"
+    - "已滿額"
+    - "沒有可預約"
+    - "沒有空位"
+    - "全滿"
+
+  success_markers:
+    - "預訂成功"
+    - "成功預訂"
+    - "預約成功"
+    - "成功預約"
+    - "已成功提交"
+    - "申請成功"
+
+  error_markers:
+    - "預約失敗"
+    - "申請失敗"
+    - "操作失敗"
+    - "請重新選擇"
+
+  step_order:
+    - open_menu
+    - select_facility
+    - choose_date
+    - select_time_slot
+    - enter_notes
+    - confirm
+
+  # Safety default: the bot stops on the confirmation page until you opt in
+  # from the Streamlit checkbox (or set this to true).
+  auto_confirm: false
+
+notifications:
+  telegram: true
+  email: false
+  notify_on_success: true
+  notify_on_failure: true
+
+# Daily hidden run. Leave this process running with: python -m bot
+# It looks up the facility this many days ahead and books one open hour.
+# An empty time_slot means the earliest open hour. Set one hour to try that first.
+schedule:
+  enabled: true
+  morning_time: "08:00"
+  date_offset_days: 4
+  facility: "Badminton Court"
+  time_slot: "07:00-08:00"
+  auto_book: true
+  # When the preferred hour is taken, book the earliest open hour that day.
+  book_other_hour: true
+  # Hidden visit that re-saves the login so the morning run can stay unattended.
+  keep_session_minutes: 20
+  # If the new day has no hours yet, stay on that page and look again.
+  # Checks stay at least 3 seconds apart, for at most 3 minutes.
+  wait_for_open_seconds: 90
+  retry_seconds: 5
+
+# Defaults for the WhatsApp morning check. A saved watch from the phone overrides these.
+whatsapp:
+  morning_time: "08:00"
+  date_offset_days: 4
+  facility: "Badminton Court"
+  time_slot: ""

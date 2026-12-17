@@ -1,0 +1,18 @@
+# Local desktop UI only. Do not expose the booking form on the network.
+
+[server]
+address = "127.0.0.1"
+port = 8501
+headless = false
+enableXsrfProtection = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#0f6e56"
+backgroundColor = "#f6f4ef"
+secondaryBackgroundColor = "#efeae2"
+textColor = "#1c1915"
+font = "sans serif"

@@ -1,0 +1,153 @@
+"""Daily Hong Kong-time check. It books one open hour without opening a window."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from apscheduler.schedulers.background import BackgroundScheduler
+
+from bot.booker import choose_open_slot, find_open_slots, grab_open_slot, keep_session
+from bot.common import HK, get_logger, load_config, today_hk
+from bot.notifier import notify_booking
+from whatsapp_bot.api import allowed_numbers, configured, send_image, send_text
+from whatsapp_bot.flow import preferred_hour_note
+from whatsapp_bot.store import load_watch, save_last_scan
+
+_scheduler: BackgroundScheduler | None = None
+_expiry_notified = False
+
+
+def start_scheduler() -> None:
+    global _scheduler
+    if _scheduler is not None:
+        return
+    _scheduler = BackgroundScheduler(timezone=HK)
+    _scheduler.start()
+    reschedule()
+    _schedule_keepalive()
+    get_logger().info("Daily booking scheduler started.")
+
+
+def reschedule() -> None:
+    if _scheduler is None:
+        return
+    watch = load_watch()
+    hour, minute = _clock_parts(str(watch.get("clock") or "08:00"))
+    _scheduler.add_job(
+        morning_scan,
+        "cron",
+        hour=hour,
+        minute=minute,
+        id="morning-scan",
+        replace_existing=True,
+        timezone=HK,
+    )
+    get_logger().info("Daily booking set for %02d:%02d Asia/Hong_Kong.", hour, minute)
+
+
+def morning_scan() -> None:
+    watch = load_watch()
+    if not watch.get("enabled", True):
+        get_logger().info("Daily booking is turned off.")
+        return
+    facility = str(watch.get("facility") or "")
+    offset = int(watch.get("date_offset_days") or 4)
+    day = today_hk() + timedelta(days=offset)
+    preferred = str(watch.get("time_slot") or "")
+    get_logger().info("Daily scan %s on %s", facility, day.isoformat())
+    if watch.get("auto_book", True):
+        result = grab_open_slot(
+            facility,
+            day,
+            preferred,
+            bool(watch.get("book_other_hour", True)),
+        )
+        save_last_scan(result)
+        _announce(str(result.get("message") or "The daily booking finished."), result, watch, preferred)
+        return
+    result = find_open_slots(facility, day)
+    note = preferred_hour_note(result, preferred)
+    if note:
+        result = {**result, "message": f"{note} {result.get('message', '')}".strip()}
+    save_last_scan(result)
+    _announce(str(result.get("message") or "Scan finished."), result, watch, preferred)
+
+
+def keep_alive() -> None:
+    """Refresh the saved login. Notify once when it can no longer be used."""
+    global _expiry_notified
+    result = keep_session()
+    if result.get("success"):
+        _expiry_notified = False
+        return
+    if _expiry_notified:
+        return
+    _expiry_notified = True
+    _announce(str(result.get("message") or "Saved login needs attention."), result, load_watch(), "")
+
+
+def choose_slot(open_slots: list, preferred: str, book_other_hour: bool) -> str:
+    """Prefer the configured hour, otherwise the earliest open hour."""
+    return choose_open_slot(open_slots, preferred, book_other_hour)
+
+
+def _schedule_keepalive() -> None:
+    if _scheduler is None:
+        return
+    minutes = int(load_watch().get("keep_session_minutes") or 0)
+    if minutes <= 0:
+        return
+    _scheduler.add_job(
+        keep_alive,
+        "interval",
+        minutes=minutes,
+        id="keep-session",
+        replace_existing=True,
+        next_run_time=datetime.now(HK) + timedelta(minutes=2),
+        timezone=HK,
+    )
+    get_logger().info("Session refresh every %s minutes.", minutes)
+
+
+def _announce(message: str, result: dict, watch: dict, time_slot: str) -> None:
+    try:
+        config = load_config()
+    except (OSError, ValueError):
+        get_logger().warning("Could not load config to send the daily result.")
+        config = {}
+    if config:
+        notify_booking(
+            success=bool(result.get("success")),
+            message=message,
+            screenshot=result.get("screenshot"),
+            facility=str(result.get("facility") or watch.get("facility") or ""),
+            booking_date=str(result.get("date") or ""),
+            time_slot=time_slot,
+            notes="",
+            config=config,
+        )
+    _tell_phone(message, result.get("screenshot"), str(watch.get("phone") or ""))
+    get_logger().info("Daily result: %s", message)
+
+
+def _tell_phone(message: str, screenshot: str | None, phone: str) -> None:
+    if not configured():
+        return
+    recipient = phone or next(iter(allowed_numbers()), "")
+    if not recipient:
+        return
+    try:
+        send_text(recipient, message)
+        send_image(recipient, screenshot, "Booking result")
+    except Exception:
+        get_logger().exception("Daily result could not be sent on WhatsApp.")
+
+
+def _clock_parts(value: str) -> tuple[int, int]:
+    hour_text, _, minute_text = value.partition(":")
+    try:
+        hour = min(max(int(hour_text), 0), 23)
+        minute = min(max(int(minute_text or "0"), 0), 59)
+    except ValueError:
+        return 8, 0
+    return hour, minute
