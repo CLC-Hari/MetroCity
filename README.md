@@ -2,16 +2,16 @@
 
 Books one facility on the Metro City resident portal from your own computer.
 
-You log in once. After that, leave the app running. New court hours are released at midnight, so every day at 00:00 Hong Kong time it uses the saved login in the background, finds an open hour, and books it. The app page can open. The club website does not open as a window.
+You log in once. After that, leave the app running. New court hours are released at midnight, so every day at 00:00 Hong Kong time it uses the saved login in the background, finds an open hour, and books it. The club website opens only for that first login.
 
-The computer has to stay on. The app does not read the CAPTCHA. When the saved login expires, the check tells you. It does not open the club site.
+The computer has to stay on. The app does not read the CAPTCHA. When the saved login expires, click **Log in once** again. The username and password are filled in from `.env`.
 
 ## Download and click
 
 1. Download the zip from [github.com/CLC-Hari/MetroCity](https://github.com/CLC-Hari/MetroCity) and unzip it. Push this project first, or the zip will not contain **Start Metro Booking**.
 2. Install Python 3.10 or newer from [python.org/downloads](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
 3. Double-click **Start Metro Booking** in the unzipped folder. The first time installs the app, which takes a few minutes, then opens it and adds **Metro Booking** to the desktop.
-4. In `metro_booking_app\.env`, set the portal username and password. On the page, tick **Book this facility at midnight** and click **Save midnight booking**.
+4. On the page, click **Log in once**. In the club window, type the username, password, and CAPTCHA, then click **登入**. The app saves the username and password into `metro_booking_app\.env`. Tick **Book this facility at midnight** and click **Save midnight booking**.
 
 You can close the browser tab. The job keeps running. Double-click **Metro Booking** on the desktop again to see the log. Click **Stop the bot** on the page when you want midnight to stop. Leave the computer on through midnight if you still want it to book.
 
@@ -30,7 +30,7 @@ playwright install chromium
 copy .env.example .env
 ```
 
-Open `.env` and set `METRO_USERNAME` and `METRO_PASSWORD`. Do not commit that file.
+Click **Log in once** and sign in through the club window. The app writes `METRO_USERNAME` and `METRO_PASSWORD` into `.env`. Do not commit that file.
 
 ### 2. Open the app
 

@@ -34,6 +34,55 @@ from bot.session import (
 # One portal browser at a time, shared by Streamlit, WhatsApp, and the morning scan.
 _portal_lock = threading.Lock()
 
+
+def login_once() -> dict:
+    """Open the club login window, then save the session after the person clicks 登入."""
+    from dotenv import load_dotenv
+
+    from bot.common import ROOT
+
+    load_dotenv(ROOT / ".env", override=True)
+    config = load_config()
+    logger = get_logger(config["_paths"]["log_dir"])
+    browser = None
+    playwright = None
+    acquired = False
+    try:
+        _portal_lock.acquire()
+        acquired = True
+        playwright = sync_playwright().start()
+        browser, _context, page = open_browser(
+            playwright, config, headless=False, use_storage=False
+        )
+        ensure_logged_in(page, config, allow_interactive=True)
+        logger.info("Login saved from the app.")
+        return {
+            "valid": True,
+            "message": "Login saved. Midnight booking can use this session.",
+            "screenshot": None,
+        }
+    except LoginTimeout as exc:
+        return {"valid": False, "message": str(exc), "screenshot": None}
+    except PlaywrightError as exc:
+        logger.warning("Login window failed: %s", exc)
+        return {"valid": False, "message": f"The login window could not open ({exc}).", "screenshot": None}
+    except Exception as exc:
+        logger.exception("Login once failed.")
+        return {"valid": False, "message": f"Login did not finish: {exc}", "screenshot": None}
+    finally:
+        if browser is not None:
+            try:
+                browser.close()
+            except PlaywrightError:
+                pass
+        if playwright is not None:
+            try:
+                playwright.stop()
+            except Exception:
+                logger.warning("Playwright did not stop cleanly.", exc_info=True)
+        if acquired:
+            _portal_lock.release()
+
 STEP_ORDER = (
     "open_menu",
     "select_facility",
@@ -134,10 +183,10 @@ def run_booking(
         success, message = _execute(page, config, request, do_confirm)
     except LoginRequired as exc:
         if "No saved login" in str(exc):
-            message = "No saved login yet. Open the Streamlit app and log in once."
+            message = "No saved login yet. On this page, click Log in once."
         else:
             message = (
-                "The saved login has expired. Open the Streamlit app and log in once. "
+                "The saved login has expired. On this page, click Log in once. "
                 "The daily job stays hidden and does not open a browser for the CAPTCHA."
             )
         logger.warning("%s", message)
@@ -231,7 +280,7 @@ def find_open_slots(facility: str, booking_date: date | datetime | str) -> dict:
         if not config["_paths"]["storage_state"].is_file():
             return _scan_result(
                 False,
-                "No saved login yet. Open the Streamlit app and log in once.",
+                "No saved login yet. On this page, click Log in once.",
                 facility=facility,
                 day_text=request.day_text,
             )
@@ -246,7 +295,7 @@ def find_open_slots(facility: str, booking_date: date | datetime | str) -> dict:
         except LoginRequired:
             return _scan_result(
                 False,
-                "The saved login has expired. Open the Streamlit app and log in again.",
+                "The saved login has expired. On this page, click Log in once.",
                 facility=facility,
                 day_text=request.day_text,
             )
@@ -317,7 +366,7 @@ def keep_session() -> dict:
 
     logger = get_logger(config["_paths"]["log_dir"])
     if not config["_paths"]["storage_state"].is_file():
-        return _result(False, "No saved login yet. Open the Streamlit app and log in once.", None)
+        return _result(False, "No saved login yet. On this page, click Log in once.", None)
 
     browser = None
     playwright = None
@@ -333,7 +382,7 @@ def keep_session() -> dict:
         logger.info("Saved login is still valid.")
         return _result(True, "Saved login is still valid.", None)
     except LoginRequired:
-        message = "The saved login has expired. Open the Streamlit app and log in again."
+        message = "The saved login has expired. On this page, click Log in once."
         logger.warning(message)
         return _result(False, message, None)
     except (PlaywrightTimeout, PlaywrightError) as exc:
@@ -408,7 +457,7 @@ def grab_open_slot(
     acquired = False
     try:
         if not config["_paths"]["storage_state"].is_file():
-            return _result(False, "No saved login yet. Open the Streamlit app and log in once.", None)
+            return _result(False, "No saved login yet. On this page, click Log in once.", None)
         _portal_lock.acquire()
         acquired = True
         playwright = sync_playwright().start()
@@ -467,7 +516,7 @@ def grab_open_slot(
             page.wait_for_timeout(retry_seconds * 1000)
     except LoginRequired:
         message = (
-            "The saved login has expired. Open the Streamlit app and log in once. "
+            "The saved login has expired. On this page, click Log in once. "
             "The daily job stays hidden and does not open a browser for the CAPTCHA."
         )
         logger.warning("%s", message)

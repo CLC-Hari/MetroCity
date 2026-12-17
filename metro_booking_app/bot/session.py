@@ -30,8 +30,9 @@ CAPTCHA_IMAGE_SELECTOR = "#checkimg"
 LOGIN_BUTTON_SELECTOR = "#btnLogin"
 
 LOGIN_BANNER = (
-    "請輸入驗證碼，然後按「登入」。看不清楚可按「看不清楚？」。完成後此視窗會自動繼續。"
-    "  /  Enter the CAPTCHA and click Login. This window continues on its own."
+    "請輸入帳戶、密碼和驗證碼，然後按「登入」。完成後帳戶和密碼會儲存，下次不用再輸入。"
+    "  /  Enter the account, password, and CAPTCHA, then click Login. "
+    "They are saved for next time."
 )
 
 
@@ -247,7 +248,9 @@ def _wait_until_logged_in(page: Page, timeout_seconds: int) -> None:
     logger = get_logger()
     deadline = _monotonic() + timeout_seconds
     next_log = _monotonic()
+    remembered = ("", "")
     while _monotonic() < deadline:
+        remembered = _remembered_login(page, remembered)
         if not is_login_page(page):
             # A postback can hide the form for a moment and then show it again
             # when the CAPTCHA or password is rejected.
@@ -258,9 +261,10 @@ def _wait_until_logged_in(page: Page, timeout_seconds: int) -> None:
                 except PlaywrightTimeout:
                     pass
                 if not is_login_page(page):
+                    _save_login_to_env(*remembered)
                     return
         if _monotonic() >= next_log:
-            logger.info("Still waiting. Enter the CAPTCHA in the browser and click 登入.")
+            logger.info("Still waiting. Enter the account, password, and CAPTCHA, then click 登入.")
             next_log = _monotonic() + 15
         page.wait_for_timeout(500)
 
@@ -268,6 +272,60 @@ def _wait_until_logged_in(page: Page, timeout_seconds: int) -> None:
         f"Login was not completed within {timeout_seconds} seconds. "
         "Enter the CAPTCHA and click 登入, or raise settings.login_timeout_seconds."
     )
+
+
+def _remembered_login(page: Page, current: tuple[str, str]) -> tuple[str, str]:
+    """Keep the latest account and password typed into the club form."""
+    try:
+        username = page.locator(USERNAME_SELECTOR).input_value(timeout=400).strip()
+        password = page.locator(PASSWORD_SELECTOR).input_value(timeout=400)
+    except PlaywrightError:
+        return current
+    if username and password:
+        return username, password
+    return current
+
+
+def _save_login_to_env(username: str, password: str, path=None) -> None:
+    """Write the portal login to .env so the next visit fills it in."""
+    import os
+
+    from bot.common import ROOT
+
+    username = username.strip()
+    if not username or not password:
+        get_logger().warning("Login succeeded, but the account fields were empty and were not saved.")
+        return
+    path = ROOT / ".env" if path is None else path
+    if not path.is_file():
+        example = ROOT / ".env.example"
+        text = example.read_text(encoding="utf-8") if example.is_file() else ""
+        path.write_text(text, encoding="utf-8")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    updates = {"METRO_USERNAME": username, "METRO_PASSWORD": password}
+    seen: set[str] = set()
+    new_lines: list[str] = []
+    for line in lines:
+        key = line.split("=", 1)[0].strip()
+        if key in updates:
+            new_lines.append(f"{key}={_dotenv_value(updates[key])}")
+            seen.add(key)
+        else:
+            new_lines.append(line)
+    for key, value in updates.items():
+        if key not in seen:
+            new_lines.append(f"{key}={_dotenv_value(value)}")
+    path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    os.environ["METRO_USERNAME"] = username
+    os.environ["METRO_PASSWORD"] = password
+    get_logger().info("Saved the portal username and password to .env.")
+
+
+def _dotenv_value(value: str) -> str:
+    if any(char in value for char in " \t#'\""):
+        escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+        return f'"{escaped}"'
+    return value
 
 
 def _persist_session(page: Page, cfg: dict) -> None:

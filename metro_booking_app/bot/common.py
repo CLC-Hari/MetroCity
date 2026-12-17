@@ -78,8 +78,8 @@ def today_hk() -> date:
 
 
 def load_environment() -> None:
-    """Load `.env` from the project root without overriding real environment variables."""
-    load_dotenv(ROOT / ".env")
+    """Load `.env` from the project root. A saved login replaces older values."""
+    load_dotenv(ROOT / ".env", override=True)
 
 
 def load_config() -> dict:

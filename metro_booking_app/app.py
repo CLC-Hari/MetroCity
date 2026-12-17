@@ -32,7 +32,7 @@ st.set_page_config(
 )
 
 try:
-    from bot.booker import run_booking
+    from bot.booker import login_once, run_booking
     from bot.notifier import notify_booking
     from bot.session import test_current_session
 except ImportError as exc:
@@ -60,6 +60,15 @@ def main() -> None:
         "At 00:00, when the club releases the new date, this job books one hour. "
         "Opening this app starts the job. The club site stays hidden."
     )
+
+    st.caption(
+        "The first time, click Log in once and type the username, password, and CAPTCHA "
+        "in the club window. Those are saved in .env. Next time the window fills them in, "
+        "and a saved login skips the window."
+    )
+    if st.button("Log in once", type="primary"):
+        with st.spinner("Club window is open. Enter the CAPTCHA and click 登入."):
+            st.session_state["session_test"] = _run_in_worker(login_once)
 
     _render_daily(config)
     if st.button("Stop the bot"):
@@ -241,7 +250,7 @@ def _render_sidebar(config: dict) -> None:
         updated = datetime.fromtimestamp(storage.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
         st.sidebar.success(f"Saved session found. Updated {updated}.")
     else:
-        st.sidebar.warning("No saved session yet. The next booking will ask you to log in.")
+        st.sidebar.warning("No saved session yet. Click Log in once on this page.")
 
     username = os.getenv("METRO_USERNAME", "").strip()
     password = os.getenv("METRO_PASSWORD", "").strip()
