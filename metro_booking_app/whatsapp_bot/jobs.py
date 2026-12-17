@@ -32,7 +32,7 @@ def reschedule() -> None:
     if _scheduler is None:
         return
     watch = load_watch()
-    hour, minute = _clock_parts(str(watch.get("clock") or "08:00"))
+    hour, minute = _clock_parts(str(watch.get("clock") or "00:00"))
     _scheduler.add_job(
         morning_scan,
         "cron",
@@ -149,5 +149,5 @@ def _clock_parts(value: str) -> tuple[int, int]:
         hour = min(max(int(hour_text), 0), 23)
         minute = min(max(int(minute_text or "0"), 0), 59)
     except ValueError:
-        return 8, 0
+        return 0, 0
     return hour, minute

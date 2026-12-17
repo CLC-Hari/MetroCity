@@ -30,7 +30,7 @@ def load_watch() -> dict:
         "time_slot": str(
             schedule.get("time_slot") if "time_slot" in schedule else whatsapp.get("time_slot") or ""
         ),
-        "clock": str(schedule.get("morning_time") or whatsapp.get("morning_time") or "08:00"),
+        "clock": str(schedule.get("morning_time") or whatsapp.get("morning_time") or "00:00"),
         "phone": str(whatsapp.get("phone") or ""),
         "auto_book": bool(schedule.get("auto_book", True)),
         "book_other_hour": bool(schedule.get("book_other_hour", True)),

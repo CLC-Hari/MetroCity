@@ -16,7 +16,7 @@ def main() -> None:
     load_config()
     start_scheduler()
     get_logger().info(
-        "Daily booking is running in the background. Leave this window open. Ctrl+C stops it."
+        "Daily booking is running. Results print in this window. No browser is opened. Ctrl+C stops it."
     )
     try:
         while True:

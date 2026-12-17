@@ -59,7 +59,7 @@ DEFAULTS: dict = {
     },
     "schedule": {
         "enabled": True,
-        "morning_time": "08:00",
+        "morning_time": "00:00",
         "date_offset_days": 4,
         "facility": "Badminton Court",
         "time_slot": "",

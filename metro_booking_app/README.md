@@ -21,13 +21,11 @@ The app does not read that image. You type it once in a browser window.
 4. You leave `python -m bot` running.
 5. Every 20 minutes the app quietly opens the portal and refreshes that saved
    login, so the morning job can stay signed in.
-6. Every day at the clock you set (08:00 Hong Kong time unless you change it)
+6. Every day at midnight (00:00 Hong Kong time), when the new court hours are released,
    it looks up **Badminton Court** (羽毛球場 1號場地) **4 days ahead**. Court
    hours on this portal have been opening about four days out. Earlier days can
-   appear on the calendar with no hours. Set that clock to the minute the new
-   day actually opens. A run hours later is already behind everyone who booked
-   at the opening minute. The computer has to be on, and `python -m bot` has to
-   be open, before that minute.
+   appear on the calendar with no hours. The computer has to be on, and
+   `python -m bot` has to be open, before midnight.
 7. It tries **07:00–08:00** first. If that hour is already taken, it books the
    earliest open hour that day. If nothing is open, it books nothing.
 8. It clicks **預訂**, then **確認預訂**, and saves a screenshot under
@@ -40,7 +38,7 @@ Change what it books in `config.yaml` under `schedule`:
 
 | Setting | Meaning | Default |
 | --- | --- | --- |
-| `morning_time` | When the daily check runs, Hong Kong time | `08:00` |
+| `morning_time` | When the daily check runs, Hong Kong time. New hours open at midnight | `00:00` |
 | `facility` | Which place to book. Names are listed at the top of `config.yaml` | `Badminton Court` |
 | `date_offset_days` | How many days ahead to look | `4` |
 | `time_slot` | Hour to try first. Leave empty to take the earliest open hour | `07:00-08:00` |
@@ -149,7 +147,7 @@ python -m bot
 
 Leave that window open. Closing it stops the morning booking. The first run
 happens at the next `morning_time`. Starting the program at 11:00 does not
-book immediately. It waits until 08:00 the next day.
+book immediately. It waits until midnight, when the new hours are released.
 
 Run this command once. Do not also run `python -m whatsapp_bot` on the same
 PC. Both start the same morning job, and two of them can try to book twice.

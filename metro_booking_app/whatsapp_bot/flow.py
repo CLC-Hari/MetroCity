@@ -113,17 +113,8 @@ def _route_id(phone: str, choice: str) -> None:
     if choice.startswith("prefer:"):
         raw = choice.split(":", 1)[1]
         state["time_slot"] = "" if raw == "any" else raw
-        state["step"] = "clock"
         save_state(phone, state)
-        send_buttons(
-            phone,
-            "What time every morning, Hong Kong time?",
-            (
-                {"id": "clock:07:00", "title": "07:00"},
-                {"id": "clock:08:00", "title": "08:00"},
-                {"id": "clock:09:00", "title": "09:00"},
-            ),
-        )
+        _save_morning_watch(phone, state, "00:00")
         return
 
     if choice.startswith("clock:"):
@@ -215,8 +206,8 @@ def _save_morning_watch(phone: str, state: dict, clock: str) -> None:
     target = (today_hk() + timedelta(days=offset)).strftime("%d %b")
     send_text(
         phone,
-        f"Morning watch saved. Every day at {clock} it checks {facility}, {offset} days ahead "
-        f"(next check date {target}), looking for {preference}. It reports open hours and does not book them.",
+        f"Saved. Every day at {clock}, when the new hours open, it books {facility} "
+        f"{offset} days ahead (next date {target}), looking for {preference}.",
     )
 
 
@@ -230,7 +221,7 @@ def _send_status(phone: str) -> None:
     preference = watch.get("time_slot") or "any open hour"
     send_text(
         phone,
-        f"Every day at {watch.get('clock', '08:00')} the bot checks {watch.get('facility')} "
+        f"Every day at {watch.get('clock', '00:00')} the bot checks {watch.get('facility')} "
         f"for {target} ({offset} days ahead). Preference: {preference}.",
     )
 

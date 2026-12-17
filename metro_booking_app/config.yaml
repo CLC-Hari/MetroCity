@@ -176,7 +176,7 @@ notifications:
 # An empty time_slot means the earliest open hour. Set one hour to try that first.
 schedule:
   enabled: true
-  morning_time: "08:00"
+  morning_time: "00:00"
   date_offset_days: 4
   facility: "Badminton Court"
   time_slot: "07:00-08:00"
@@ -192,7 +192,7 @@ schedule:
 
 # Defaults for the WhatsApp morning check. A saved watch from the phone overrides these.
 whatsapp:
-  morning_time: "08:00"
+  morning_time: "00:00"
   date_offset_days: 4
   facility: "Badminton Court"
   time_slot: ""

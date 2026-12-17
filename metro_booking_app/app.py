@@ -53,9 +53,9 @@ def main() -> None:
 
     st.title("Metro City Facility Booking Bot")
     st.caption(
-        "Books one facility on the Metro City resident portal with your own login. "
-        "A saved session skips the CAPTCHA. When the session is missing or expired, "
-        "Chromium opens so you can type the code and click 登入."
+        "Books one facility on the Metro City resident portal with your saved login. "
+        "This page is the only window that opens. The club site stays hidden, "
+        "and the result is shown here."
     )
 
     facility, booking_day, time_slot, notes, confirm = _render_form(config)
@@ -68,8 +68,8 @@ def main() -> None:
     if start:
         logger.info("UI start: %s %s %s confirm=%s", facility, booking_day, time_slot, confirm)
         with st.spinner(
-            "Running the booking. If Chromium opens, enter the CAPTCHA and click 登入. "
-            "Leave that window open until this spinner finishes."
+            "Running the booking in the background. The club site stays hidden. "
+            "The result will show on this page."
         ):
             st.session_state["last_result"] = _run_in_worker(
                 _booking_job,
@@ -126,12 +126,12 @@ def _render_daily(config: dict) -> None:
         st.session_state["daily_slot"] = slot if slot in config["time_slots"] else hours[0]
         st.session_state["daily_offset"] = int(watch.get("date_offset_days") or 4)
         st.session_state["daily_other"] = bool(watch.get("book_other_hour", True))
-        st.session_state["daily_clock"] = str(watch.get("clock") or "08:00")
+        st.session_state["daily_clock"] = str(watch.get("clock") or "00:00")
 
     with st.expander("Daily booking (optional)"):
         st.caption(
-            "Used by the morning job. Set the clock to the minute the new day opens. "
-            "The job stays on that page and submits as soon as the hour is free. "
+            "New court hours open at midnight. The morning job is already set for 00:00 Hong Kong time. "
+            "It stays on the page and submits as soon as the hour is free. "
             "The form above books once and does not change this."
         )
         enabled = st.checkbox("Book this facility every morning", key="daily_enabled")
@@ -245,7 +245,9 @@ def _render_screenshot(path: str | None) -> None:
 
 
 def _booking_job(facility, booking_day, time_slot, notes, confirm, config) -> dict:
-    result = run_booking(facility, booking_day, time_slot, notes, confirm=confirm)
+    result = run_booking(
+        facility, booking_day, time_slot, notes, confirm=confirm, unattended=True
+    )
     formatted = booking_day.strftime(str(config["settings"]["date_format"]))
     try:
         notice = notify_booking(
