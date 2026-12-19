@@ -185,10 +185,11 @@ schedule:
   book_other_hour: true
   # Hidden visit that re-saves the login so the morning run can stay unattended.
   keep_session_minutes: 20
+  # Open the facility page this many seconds before the release clock.
+  warmup_seconds: 90
   # If the new day has no hours yet, stay on that page and look again.
-  # Checks stay at least 3 seconds apart, for at most 3 minutes.
   wait_for_open_seconds: 90
-  retry_seconds: 5
+  retry_seconds: 0.5
 
 # Defaults for the WhatsApp morning check. A saved watch from the phone overrides these.
 whatsapp:

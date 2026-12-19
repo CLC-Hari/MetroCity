@@ -86,6 +86,15 @@ def ensure_logged_in(page: Page, cfg: dict | None = None, *, allow_interactive: 
     logger.info("Login completed and the session was saved.")
 
 
+def confirm_saved_session(page: Page, cfg: dict | None = None) -> None:
+    """Trust the page already loaded. Raise if the login form is showing."""
+    config = cfg or load_config()
+    if is_login_page(page):
+        raise LoginRequired("Saved session is not logged in.")
+    get_logger(config["_paths"]["log_dir"]).info("Existing session is still logged in.")
+    _persist_session(page, config)
+
+
 def test_current_session() -> dict:
     """Headless check used by the Streamlit "Test Current Session" button.
 

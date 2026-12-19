@@ -58,6 +58,7 @@ def main() -> None:
     st.title("Midnight booking")
     st.caption(
         "At 00:00, when the club releases the new date, this job books one hour. "
+        "The facility page opens shortly before midnight so the booking can start at release. "
         "Opening this app starts the job. The club site stays hidden."
     )
 
@@ -190,7 +191,10 @@ def _render_daily(config: dict) -> None:
         st.session_state["daily_other"] = bool(watch.get("book_other_hour", True))
         st.session_state["daily_clock"] = str(watch.get("clock") or "00:00")
 
-    st.caption("New hours are released at 00:00. The job stays on the page and books as soon as the hour is free.")
+    st.caption(
+        "New hours are released at 00:00. The job opens the facility page shortly before midnight, "
+        "then books as soon as the hour is free."
+    )
     enabled = st.checkbox("Book this facility at midnight", key="daily_enabled")
     facility = st.selectbox("Facility for the morning job", facilities, key="daily_facility")
     time_slot = st.selectbox("Hour to try first", hours, key="daily_slot")

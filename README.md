@@ -1,67 +1,91 @@
-# Metro City
+# Metro City Booking
 
-Books one facility on the Metro City resident portal from your own computer.
+This app books one facility on the Metro City resident portal. You log in once. After that, leave the app running. New hours open at **00:00 Hong Kong time**. Shortly before midnight the app opens the facility page, then books as soon as the hour is free.
 
-You log in once. After that, leave the app running. New court hours are released at midnight, so every day at 00:00 Hong Kong time it uses the saved login in the background, finds an open hour, and books it. The club website opens only for that first login.
+The computer must stay on through midnight. The app does not read the CAPTCHA.
 
-The computer has to stay on. The app does not read the CAPTCHA. When the saved login expires, click **Log in once** again. The username and password are filled in from `.env`.
+## What you need
 
-## Download and click
+- Windows or macOS
+- Python 3.10 or newer from [python.org/downloads](https://www.python.org/downloads/)
+- A Metro City resident account you are allowed to use
 
-1. Download the zip from [github.com/CLC-Hari/MetroCity](https://github.com/CLC-Hari/MetroCity) and unzip it. Push this project first, or the zip will not contain **Start Metro Booking**.
-2. Install Python 3.10 or newer from [python.org/downloads](https://www.python.org/downloads/) and tick **Add python.exe to PATH**.
-3. Double-click **Start Metro Booking** in the unzipped folder. The first time installs the app, which takes a few minutes, then opens it and adds **Metro Booking** to the desktop.
-4. On the page, click **Log in once**. In the club window, type the username, password, and CAPTCHA, then click **登入**. The app saves the username and password into `metro_booking_app\.env`. Tick **Book this facility at midnight** and click **Save midnight booking**.
+On Windows, tick **Add python.exe to PATH** when you install Python.
 
-You can close the browser tab. The job keeps running. Double-click **Metro Booking** on the desktop again to see the log. Click **Stop the bot** on the page when you want midnight to stop. Leave the computer on through midnight if you still want it to book.
+## First time on Windows
 
-## The whole process
+1. Unzip the project folder.
+2. Double-click **Start Metro Booking**.
+3. Wait while the first run installs the app. This can take a few minutes.
+4. The booking page opens in your browser. A **Metro Booking** shortcut is added to the desktop.
 
-Do this from the `metro_booking_app` folder. More detail is in [metro_booking_app/README.md](metro_booking_app/README.md).
+## First time on macOS
 
-### 1. Install
+1. Unzip the project folder.
+2. Install Python 3.10 or newer if it is not already installed. In Terminal, `python3 --version` should show 3.10 or higher.
+3. Double-click **Start Metro Booking.command**.
+4. If macOS blocks the file, right-click it, choose **Open**, then **Open** again.
+5. Wait while the first run installs the app. This can take a few minutes.
+6. The booking page opens in your browser. You can close the Terminal window after that.
 
-```powershell
-cd C:\Users\ChuHarCC\Desktop\MetroCity\metro_booking_app
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+If you prefer Terminal:
+
+```bash
+cd metro_booking_app
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
-copy .env.example .env
-```
-
-Click **Log in once** and sign in through the club window. The app writes `METRO_USERNAME` and `METRO_PASSWORD` into `.env`. Do not commit that file.
-
-### 2. Open the app
-
-```powershell
+cp .env.example .env
 streamlit run app.py
 ```
 
-This opens the app in your browser. It does not open the club website. The page is the midnight booking. A one-off booking is tucked under **Book once (optional)** and does not change the midnight job.
+Open [http://127.0.0.1:8501](http://127.0.0.1:8501) if the page does not open itself. Leave that Terminal window open.
 
-### 3. Turn on midnight booking
+## Log in and turn on midnight booking
 
-On the main page:
+On the booking page:
 
-1. Tick **Book this facility at midnight**.
-2. Choose the facility, the hour, and how many days ahead.
-3. Leave **Run at** as `00:00`. That is when the new hours are released.
-4. Click **Save midnight booking**.
+1. Click **Log in once**.
+2. In the club window, type the username, password, and CAPTCHA, then click **登入**.
+3. Tick **Book this facility at midnight**.
+4. Choose the facility, the hour, and how many days ahead.
+5. Leave **Run at** as `00:00`.
+6. Click **Save midnight booking**.
 
-If that box is unticked, midnight does nothing. A check will say `Daily booking is OFF`.
+You can close the browser tab. The job keeps running.
 
-At 00:00 it books one hour for the facility and date you saved. It tries your chosen hour first. If that hour is taken, and the fallback box is ticked, it books the earliest open hour. If nothing is open, it books nothing.
+## Every day after that
 
-To check without booking, from the `metro_booking_app` folder:
+**Windows:** double-click **Metro Booking** on the desktop.
 
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m bot --check
+**macOS:** double-click **Start Metro Booking.command** again. If you started the app from Terminal, leave that window open, or run:
+
+```bash
+cd metro_booking_app
+source .venv/bin/activate
+streamlit run app.py
 ```
 
-A working check says the next run is the coming midnight, the saved login is still logged in, and `No booking was submitted.` If it says `Daily booking is OFF`, tick **Book this facility at midnight** and save again.
+Leave the computer on. On a Mac, stop it from sleeping before midnight. Shortly before 00:00 the app opens the saved facility page. At 00:00 it books one hour. The **Activity** log shows the result.
+
+To stop midnight booking, click **Stop the bot**. Open the app again when you want it to run.
+
+## If the saved login expires
+
+Open the app, click **Log in once**, and sign in again. Midnight booking uses that saved login. It will not open a CAPTCHA window by itself.
 
 ## Do not share
 
-`.env` and `storage_state.json` are the account password and the saved login. They stay on this computer and are not part of the git repo.
+`.env` and `storage_state.json` hold the account password and the saved login. Keep them on this computer.
+
+## If something fails
+
+| What you see | What to do |
+| --- | --- |
+| Python is not recognized, or `python3` is not found | Install Python 3.10 or newer, then start again. On Windows, tick **Add python.exe to PATH** |
+| macOS cannot open **Start Metro Booking.command** | Right-click the file, choose **Open**, then **Open** again |
+| Setup stopped | Read the message in the window, then start the app again |
+| Login timed out | Type the CAPTCHA and click **登入** before the club window closes |
+| Saved login has expired | Open the app and click **Log in once** |
+| Midnight did not book | Check that **Book this facility at midnight** is ticked and saved, and that the computer stayed on and awake |

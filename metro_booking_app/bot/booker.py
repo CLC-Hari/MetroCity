@@ -22,10 +22,11 @@ from playwright.sync_api import Page
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
-from bot.common import get_logger, load_config, save_screenshot, today_hk
+from bot.common import HK, get_logger, load_config, save_screenshot, today_hk
 from bot.session import (
     LoginRequired,
     LoginTimeout,
+    confirm_saved_session,
     consume_dialog_messages,
     ensure_logged_in,
     open_browser,
@@ -303,14 +304,17 @@ def find_open_slots(facility: str, booking_date: date | datetime | str) -> dict:
         step_open_menu(page, config, request)
         step_select_facility(page, config, request)
         _show_week_containing(page, config, request.day_text)
-        column = _week_column(page, request.day_text)
         bookable = _dates_with_slots(page)
         slots: list[dict] = []
-        if column is not None:
-            for hour in _column_hours(column):
-                item = _slot_item(column, hour)
-                state = _slot_state(item) if item is not None else "blocked"
-                slots.append({"time": hour, "state": state})
+        for column in _read_week_grid(page):
+            if str(column.get("day") or "") != request.day_text:
+                continue
+            slots = [
+                {"time": str(item.get("time") or ""), "state": str(item.get("state") or "blocked")}
+                for item in column.get("hours") or []
+                if item.get("time")
+            ]
+            break
         open_slots = [item["time"] for item in slots if item["state"] == "available"]
         if not slots:
             listed = ", ".join(bookable) if bookable else "no day on this screen"
@@ -422,12 +426,13 @@ def grab_open_slot(
     booking_date: date | datetime | str,
     preferred: str = "",
     book_other_hour: bool = True,
+    ready_at: datetime | None = None,
 ) -> dict:
-    """Open the grid once and submit as soon as the chosen hour is free.
+    """Open the facility page, wait until release if asked, then book at once.
 
-    If that day has no hours yet, the same page is checked again for a short
-    time. The gap between checks stays several seconds. A day that is already
-    listed is booked or left, not refreshed in a loop.
+    The hidden browser is opened before ``ready_at`` so midnight only has to
+    refresh the grid and submit. If that day has no hours yet, the same page
+    is checked again until ``wait_for_open_seconds`` runs out.
     """
     try:
         config = _for_speed(load_config())
@@ -448,7 +453,7 @@ def grab_open_slot(
 
     schedule = config.get("schedule") or {}
     wait_seconds = max(0, min(180, int(schedule.get("wait_for_open_seconds") or 0)))
-    retry_seconds = max(3, min(15, int(schedule.get("retry_seconds") or 5)))
+    retry_seconds = _retry_seconds(schedule)
     probe = _build_request(config, facility, day, preferred or "07:00-08:00", "")
     browser = None
     page = None
@@ -462,17 +467,20 @@ def grab_open_slot(
         acquired = True
         playwright = sync_playwright().start()
         browser, page = _open_booking_browser(playwright, config, unattended=True)
-        ensure_logged_in(page, config, allow_interactive=False)
-        consume_dialog_messages()
-        step_open_menu(page, config, probe)
-        step_select_facility(page, config, probe)
-        deadline = time.monotonic() + wait_seconds
+        _open_facility_ready(page, config, probe)
+        if ready_at is not None:
+            _wait_until_release(ready_at, logger)
+        started = time.monotonic()
+        deadline = started + wait_seconds
         on_grid = False
+        fresh_after_release = ready_at is not None
         open_hours: list[str] = []
         while True:
             try:
-                if on_grid:
-                    _reload_week(page, config, probe.day_text)
+                if fresh_after_release or on_grid:
+                    _refresh_week(page, config, probe.day_text)
+                    on_grid = True
+                    fresh_after_release = False
                 else:
                     _show_week_containing(page, config, probe.day_text)
                     on_grid = True
@@ -480,8 +488,8 @@ def grab_open_slot(
                 on_grid = False
                 if time.monotonic() >= deadline:
                     raise
-                logger.info("The day is not on the grid yet. Checking again in %ss.", retry_seconds)
-                page.wait_for_timeout(retry_seconds * 1000)
+                logger.info("The day is not on the grid yet. Checking again in %.1fs.", retry_seconds)
+                page.wait_for_timeout(int(retry_seconds * 1000))
                 continue
             open_hours, listed = _open_hours_on_day(page, probe.day_text)
             slot = choose_open_slot(open_hours, preferred, book_other_hour)
@@ -490,8 +498,15 @@ def grab_open_slot(
                 request = _build_request(config, facility, day, slot, "")
                 step_select_time_slot(page, config, request)
                 step_confirm(page, config, request)
-                screenshot = save_screenshot(page, config["_paths"]["screenshot_dir"])
+                elapsed = time.monotonic() - started
+                delay = (datetime.now(HK) - ready_at).total_seconds() if ready_at is not None else elapsed
                 message = f"Booked {facility} on {probe.day_text} at {slot}."
+                if ready_at is not None:
+                    message += f" Submitted {delay:.1f}s after {ready_at.strftime('%H:%M:%S')}."
+                    logger.info("Submit finished %.1fs after release, %.0f ms on the booking path.", delay, elapsed * 1000)
+                else:
+                    logger.info("Submit finished in %.0f ms.", elapsed * 1000)
+                screenshot = save_screenshot(page, config["_paths"]["screenshot_dir"])
                 return {
                     **_result(True, message, screenshot),
                     "facility": facility,
@@ -512,8 +527,8 @@ def grab_open_slot(
                     "date": probe.day_text,
                     "open_slots": open_hours,
                 }
-            logger.info("No hours on %s yet. Checking again in %ss.", probe.day_text, retry_seconds)
-            page.wait_for_timeout(retry_seconds * 1000)
+            logger.info("No hours on %s yet. Checking again in %.1fs.", probe.day_text, retry_seconds)
+            page.wait_for_timeout(int(retry_seconds * 1000))
     except LoginRequired:
         message = (
             "The saved login has expired. On this page, click Log in once. "
@@ -894,6 +909,16 @@ def _detail_shows_facility(page: Page, label: str) -> bool:
         return False
 
 
+def _refresh_week(page: Page, config: dict, day_text: str) -> None:
+    """Reload the target day even when that date is already on the week grid."""
+    field = page.locator("#ContentPlaceHolder1_txtSearchDate")
+    search = page.locator("#ContentPlaceHolder1_btnSearch")
+    if field.count() and search.count():
+        _reload_week(page, config, day_text)
+        return
+    _show_week_containing(page, config, day_text)
+
+
 def _reload_week(page: Page, config: dict, day_text: str) -> None:
     """Run 查詢 again on the page that is already open."""
     field = page.locator("#ContentPlaceHolder1_txtSearchDate")
@@ -917,26 +942,92 @@ def _reload_week(page: Page, config: dict, day_text: str) -> None:
 
 
 def _open_hours_on_day(page: Page, day_text: str) -> tuple[list[str], bool]:
-    column = _week_column(page, day_text)
-    if column is None:
-        return [], False
-    hours = _column_hours(column)
-    open_hours = []
-    for hour in hours:
-        item = _slot_item(column, hour)
-        if item is not None and _slot_state(item) == "available":
-            open_hours.append(hour)
-    return open_hours, bool(hours)
+    for column in _read_week_grid(page):
+        if str(column.get("day") or "") != day_text:
+            continue
+        hours = [item for item in column.get("hours") or [] if item.get("time")]
+        open_hours = [str(item["time"]) for item in hours if item.get("state") == "available"]
+        return open_hours, bool(hours)
+    return [], False
+
+
+def _read_week_grid(page: Page) -> list[dict]:
+    """Read every visible day and hour in one page script."""
+    try:
+        rows = page.evaluate(
+            """() => {
+                const headers = Array.from(document.querySelectorAll("i.WeekOfDate"));
+                const columns = Array.from(document.querySelectorAll("tr.pe_booking_con > td"));
+                const out = [];
+                const count = Math.min(headers.length, columns.length);
+                for (let i = 0; i < count; i++) {
+                    const day = (headers[i].textContent || "").trim();
+                    const hours = [];
+                    for (const item of columns[i].querySelectorAll("li")) {
+                        const label = item.querySelector("span.pe_time_slot");
+                        if (!label) continue;
+                        const time = (label.textContent || "").trim();
+                        if (!time) continue;
+                        const mark = item.querySelector("p");
+                        const cls = mark ? (mark.className || "") : "";
+                        let state = "blocked";
+                        if (cls.includes("pe_booking_tab4")) state = "available";
+                        else if (cls.includes("pe_booking_tab2")) state = "booked";
+                        hours.push({time, state});
+                    }
+                    out.push({day, hours});
+                }
+                return out;
+            }"""
+        )
+    except PlaywrightError:
+        return []
+    return rows if isinstance(rows, list) else []
 
 
 def _for_speed(config: dict) -> dict:
     """Drop the visible-browser pauses for a hidden booking."""
     settings = dict(config["settings"])
     settings["slow_mo_ms"] = 0
-    settings["action_delay_ms"] = 50
+    settings["action_delay_ms"] = 0
     faster = dict(config)
     faster["settings"] = settings
     return faster
+
+
+def _retry_seconds(schedule: dict) -> float:
+    try:
+        value = float(schedule.get("retry_seconds") or 0.5)
+    except (TypeError, ValueError):
+        value = 0.5
+    return max(0.25, min(15.0, value))
+
+
+def _wait_until_release(ready_at: datetime, logger) -> None:
+    """Hold the already-open facility page until the release clock."""
+    target = ready_at if ready_at.tzinfo is not None else ready_at.replace(tzinfo=HK)
+    logger.info("Facility page is open. Waiting until %s to book.", target.strftime("%Y-%m-%d %H:%M:%S %Z"))
+    while True:
+        remaining = (target - datetime.now(HK)).total_seconds()
+        if remaining <= 0:
+            logger.info("Release time reached. Booking now.")
+            return
+        time.sleep(0.02 if remaining < 1 else min(0.25, remaining))
+
+
+def _open_facility_ready(page: Page, config: dict, request: BookingRequest) -> None:
+    """Open the facility grid with the saved login, skipping the extra probe page."""
+    detail = _facility_url(config, request.facility)
+    if detail:
+        page.goto(urljoin(config["login_url"], detail), wait_until="domcontentloaded")
+        confirm_saved_session(page, config)
+        consume_dialog_messages()
+        if _detail_shows_facility(page, request.facility_label):
+            return
+    ensure_logged_in(page, config, allow_interactive=False)
+    consume_dialog_messages()
+    step_open_menu(page, config, request)
+    step_select_facility(page, config, request)
 
 
 def _show_week_containing(page: Page, config: dict, day_text: str) -> None:
@@ -1005,12 +1096,8 @@ def _select_week_slots(page: Page, request: BookingRequest) -> None:
             raise BookingFull(f"{request.day_text} {hour} is {description}.")
         item.scroll_into_view_if_needed()
         item.click()
-        _pause_brief(page)
         checkbox = item.locator("input[name='timeLot']")
-        try:
-            checked = checkbox.count() > 0 and checkbox.first.is_checked()
-        except PlaywrightError:
-            checked = False
+        checked = _wait_until_checked(page, checkbox)
         if not checked:
             raise BookingError(
                 f"The page did not keep {hour} selected. It may require a neighbouring hour as well."
@@ -1115,41 +1202,24 @@ def _column_hours(column) -> list[str]:
 
 def _dates_with_slots(page: Page) -> list[str]:
     """Week dates whose column actually contains time cells."""
-    headers = page.locator("i.WeekOfDate")
-    columns = page.locator("tr.pe_booking_con > td")
     found: list[str] = []
-    try:
-        count = min(headers.count(), columns.count())
-    except PlaywrightError:
-        return found
-    for index in range(count):
-        try:
-            if columns.nth(index).locator("span.pe_time_slot").count() == 0:
-                continue
-            text = headers.nth(index).inner_text(timeout=1000).strip()
-        except PlaywrightError:
-            continue
-        if text and text not in found:
-            found.append(text)
+    for column in _read_week_grid(page):
+        day = str(column.get("day") or "").strip()
+        hours = column.get("hours") or []
+        if day and hours and day not in found:
+            found.append(day)
     return found
 
 
 def _slot_item(column, hour: str):
     if column is None:
         return None
-    items = column.locator("li")
+    items = column.locator("li").filter(has_text=hour)
     try:
-        count = items.count()
+        if items.count():
+            return items.first
     except PlaywrightError:
         return None
-    for index in range(count):
-        item = items.nth(index)
-        label = item.locator("span.pe_time_slot")
-        try:
-            if label.count() and label.first.inner_text(timeout=1000).strip() == hour:
-                return item
-        except PlaywrightError:
-            continue
     return None
 
 
@@ -1202,8 +1272,23 @@ def _portal_alert_or_error() -> str:
     return " ".join(notes)
 
 
+def _wait_until_checked(page: Page, checkbox) -> bool:
+    deadline = time.monotonic() + 0.8
+    while time.monotonic() < deadline:
+        try:
+            if checkbox.count() > 0 and checkbox.first.is_checked():
+                return True
+        except PlaywrightError:
+            return False
+        page.wait_for_timeout(20)
+    try:
+        return checkbox.count() > 0 and checkbox.first.is_checked()
+    except PlaywrightError:
+        return False
+
+
 def _pause_brief(page: Page) -> None:
-    page.wait_for_timeout(120)
+    page.wait_for_timeout(40)
 
 
 def _build_request(config: dict, facility: str, day: date, time_slot: str, notes: str) -> BookingRequest:

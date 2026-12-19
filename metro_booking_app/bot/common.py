@@ -66,8 +66,9 @@ DEFAULTS: dict = {
         "auto_book": True,
         "book_other_hour": True,
         "keep_session_minutes": 20,
+        "warmup_seconds": 90,
         "wait_for_open_seconds": 90,
-        "retry_seconds": 5,
+        "retry_seconds": 0.5,
     },
 }
 
